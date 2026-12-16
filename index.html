@@ -4439,7 +4439,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
           pages[n] = { answers: p.answers, written: p.written, pageFile: p.pageFile, answerFiles: p.answerFiles, unclearFiles: p.unclearFiles };
         });
         handStore.put(handKey(), { v: 1, at: Date.now(), student: hand.student, already: hand.already, layouts: hand.layouts, serial: hand.serial,
-          pageCount: hand.pageCount, addPages: !!hand.addPages, pages: pages, pending: (hand.pending || []).map(function (x) { return { id: x.id, n: x.n, img: x.img }; }) });
+          pageCount: hand.pageCount, addPages: !!hand.addPages, finalWhy: !!hand.finalWhy, why: hand.why || '', pages: pages, pending: (hand.pending || []).map(function (x) { return { id: x.id, n: x.n, img: x.img }; }) });
       } catch (e) { /* this phone can't keep it */ }
     }
     /** After a reload: the paper kept on this phone, back on the screen, its pictures sent again. */
@@ -4448,7 +4448,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       handRestore.done = true;
       handStore.get(handKey()).then(function (k) {
         if (!k || !k.student || !k.at || Date.now() - k.at > HAND_KEEP_DAYS * 86400000 || (hand && hand.student)) return;
-        hand = { student: k.student, already: k.already, layouts: k.layouts || {}, serial: k.serial || '', pageCount: k.pageCount || 0, addPages: !!k.addPages,
+        hand = { student: k.student, already: k.already, layouts: k.layouts || {}, serial: k.serial || '', pageCount: k.pageCount || 0, addPages: !!k.addPages, finalWhy: !!k.finalWhy, why: k.why || '',
           pages: {}, uploads: 0, queue: Promise.resolve(), pending: [], restored: true };
         Object.keys(k.pages || {}).forEach(function (n) {
           var p = k.pages[n];
@@ -4484,7 +4484,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
         var p = j.pages[n];
         pages[n] = { answers: p.answers, written: p.written, pageFile: p.pageFile, answerFiles: p.answerFiles, unclearFiles: p.unclearFiles };
       });
-      return { v: 2, jid: j.jid, at: j.at, student: j.student, serial: j.serial, pageCount: j.pageCount, addPages: !!j.addPages, skipReason: j.skipReason || '', pages: pages,
+      return { v: 2, jid: j.jid, at: j.at, student: j.student, serial: j.serial, pageCount: j.pageCount, addPages: !!j.addPages, skipReason: j.skipReason || '', why: j.why || '', found: j.found || '', pages: pages,
         pending: (j.pending || []).map(function (x) { return { id: x.id, n: x.n, img: x.img }; }), state: j.state === 'stuck' ? 'stuck' : 'saving', reason: j.reason || '' };
     }
     function jobSave(j) { return j.ready ? handStore.putSure(jobPre() + j.jid, jobRecord(j)) : Promise.resolve(false); }
@@ -4503,7 +4503,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       handStore.list(jobPre()).then(function (list) {
         list.forEach(function (k) {
           if (!k || !k.jid || !k.student || handJobs.some(function (x) { return x.jid === k.jid; })) return;
-          var j = { jid: k.jid, at: k.at, student: k.student, serial: k.serial, pageCount: k.pageCount, addPages: !!k.addPages, skipReason: k.skipReason || '', pages: {}, pending: [],
+          var j = { jid: k.jid, at: k.at, student: k.student, serial: k.serial, pageCount: k.pageCount, addPages: !!k.addPages, skipReason: k.skipReason || '', why: k.why || '', found: k.found || '', pages: {}, pending: [],
             uploads: 0, job: true, ready: true, state: k.state === 'stuck' ? 'stuck' : 'saving', reason: k.reason || '' };
           Object.keys(k.pages || {}).forEach(function (n) {
             var p = k.pages[n];
@@ -4538,7 +4538,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
         copyInto(unclearPictures, p.unclearFiles);
       });
       return { jid: hd.jid, studentId: hd.student.id, serial: hd.serial, pages: pages, answers: answers,   // B-329: one id per send
-        answerPictures: answerPictures, unclearPictures: unclearPictures, morePictures: morePictures, addPages: !!hd.addPages, skipReason: hd.skipReason || '' };
+        answerPictures: answerPictures, unclearPictures: unclearPictures, morePictures: morePictures, addPages: !!hd.addPages, skipReason: hd.skipReason || '', why: hd.why || '', found: hd.found || '' };   // B-499 found: found / upload   // why: a final result's page (the System Manager)
     }
     function waitOrOnline(ms) {
       return new Promise(function (resolve) {
@@ -4810,10 +4810,11 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
     function buildLatePapers() {
       var L = D.lateHandIn, on = st.mode === 'handin';
       var body = on ? UI.button({ kind: 'text', label: W('late.done', 'Done with late papers'), onclick: function () { setMode('check'); } })
-        : [h('p', { class: 'help', text: W('late.help', 'Take them in until {until}.').replace('{until}', L.untilText) }),
+        : [h('p', { class: 'help', text: L.owed ? W('owed.help', '{n} still owed. Scan the student: their own paper opens, under its own exam day.').replace('{n}', L.owed)
+            : W('late.help', 'Take them in until {until}.').replace('{until}', L.untilText) }),   // Papers still owed (HandIn.gs owedPapers_)
           IN_GOOGLE ? UI.button({ kind: 'main', icon: 'scan', label: W('late.go', 'Hand in late papers'), onclick: function () { setMode('handin'); } })
             : banner('warn', "To take in late papers, open your scanning link (papers can't be handed in on the live scanner).")];
-      var card = on ? h('div', { class: 'late-done' }, body) : UI.card({ part: 'late-papers', title: W('late.papers', 'Late papers of {day}').replace('{day}', L.dayText), body: body });
+      var card = on ? h('div', { class: 'late-done' }, body) : UI.card({ part: 'late-papers', title: L.owed ? W('owed.title', 'Papers still owed') : W('late.papers', 'Late papers of {day}').replace('{day}', L.dayText), body: body });
       card.setAttribute('data-part', 'late-papers');
       card.setAttribute('data-ability', 'handInPapers');
       return card;
@@ -4839,7 +4840,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       var box = ui.hand;
       if (!box) return;
       box.textContent = '';
-      add(box, h('h2', { text: D.lateHandIn ? W('late.papers', 'Late papers of {day}').replace('{day}', D.lateHandIn.dayText) : W('scan.handIn', 'Hand in a paper') }));
+      add(box, h('h2', { text: D.lateHandIn ? (D.lateHandIn.owed ? W('owed.title', 'Papers still owed') : W('late.papers', 'Late papers of {day}').replace('{day}', D.lateHandIn.dayText)) : W('scan.handIn', 'Hand in a paper') }));
       add(box, (ui.handBar = h('div', { class: 'hand-bar' })));   // B-114 part 2: the papers still saving
       renderJobs();
       if (!hand || hand.finished || !hand.student) {
@@ -4870,15 +4871,30 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       add(box, h('div', { class: 'who' }, face, h('div', null, h('div', { class: 'who-name', text: s.name }),
         h('div', { class: 'who-sub', text: s.id + (hand.serial ? ' \u00b7 Paper ' + hand.serial : '') }))));
       if (s.photo) { st.shown = s.id; showPhoto(s.id, face); }
+      if (hand.already && !hand.addPages && !hand.replacing && hand.decide && hand.already.missing.length) { add(box, decideMissing()); return; }   // B-499
       if (hand.already && !hand.addPages && !hand.replacing) {
         var a = hand.already;
         add(box, banner('warn', 'Paper ' + a.paper + ' was handed in for ' + s.name + ' already' +
           (a.missing.length ? ', without ' + pagesText(a.missing) + '.' : ', with every page.')));
+        // Second review 15 Dec (the owner: a final result's page goes through the System Manager, with a reason): the reason is
+        // asked here, before the photograph; the server checks it again when the page arrives and keeps it in the Audit log.
+        var whyBox = null, whyBad = null;
+        if (hand.finalWhy && a.missing.length) {
+          add(box, banner('warn', W('owed.finalWhy', 'This result is final. Adding its page needs your reason. It is kept in the Audit log.')));
+          whyBox = h('textarea', { id: 'final-why', class: 'q-input', rows: '2', maxlength: '500', 'aria-label': W('owed.finalWhyLabel', 'Reason for adding the page') });
+          whyBox.value = hand.why || '';
+          whyBox.oninput = function () { hand.why = whyBox.value; };
+          whyBad = h('div');
+          add(box, h('label', { class: 'q-label', for: 'final-why', text: W('owed.finalWhyLabel', 'Reason for adding the page') }));
+          add(box, whyBox); add(box, whyBad);
+        }
         if (a.missing.length) {
           add(box, h('button', { type: 'button', class: 'button primary wide', text: 'Add missing page' + (a.missing.length > 1 ? 's' : ''),
-            onclick: function () { hand.addPages = true; hand.serial = a.paper; hand.pageCount = a.pages; renderHand(); } }));
+            onclick: function () {
+              if (whyBox && whyBox.value.trim().length < 3) { whyBad.textContent = ''; add(whyBad, banner('bad', W('dec.needWhy', 'Please write the reason.'))); whyBox.focus(); return; }
+              hand.addPages = true; hand.serial = a.paper; hand.pageCount = a.pages; handSave(); renderHand(); } }));
         }
-        add(box, h('button', { type: 'button', class: 'button secondary wide', text: 'Retake whole paper',
+        if (!hand.finalWhy) add(box, h('button', { type: 'button', class: 'button secondary wide', text: 'Retake whole paper',
           onclick: function () { hand.replacing = true; renderHand(); } }));
         add(box, h('button', { type: 'button', class: 'button secondary', text: 'Cancel', onclick: cancelHand }));
         return;
@@ -4901,18 +4917,79 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       var ready = Object.keys(hand.pages).length > 0 && !hand.busy;   // B-114 part 2: as soon as every page is read
       if (pending) add(box, h('p', { class: 'help' }, spinner(), ' Saving the pictures\u2026 (' + pending + ' left)'));
       var missing = missingPages();
-      if (missing.length && count && hand.skipAsk && !hand.addPages) {   // B-450: handing in short is a deliberate step, with a reason (not when adding pages: review)
-        add(box, h('p', { class: 'step', style: 'margin-top:16px', text: W('hand.skipWhy', 'Why is {pages} not photographed?').replace('{pages}', pagesText(missing)) }));
-        [['lost', W('handin.skip.lost', 'The page is lost')], ['kept', W('handin.skip.kept', 'The student kept it')], ['later', W('handin.skip.later', 'I will photograph it later')]].forEach(function (o) {
-          add(box, h('button', { type: 'button', class: 'button secondary wide', 'data-skip': o[0], disabled: ready ? null : true, text: o[1],
-            onclick: function () { hand.skipReason = o[0]; hand.skipAsk = false; submitHand(); } }));
-        });
+      if (missing.length && count && hand.skipAsk && !hand.addPages) {   // B-499: no reason asked (owner 1:53 PM); the student is asked to wait
+        add(box, banner('warn', W(missing.length === 1 ? 'hand.notAllIn' : 'hand.notAllIn2', missing.length === 1 ? '{pages} is not in. Ask {first} to wait while you photograph it. Handed in without it, the paper is not marked until a head adds the page.'
+            : '{pages} are not in. Ask {first} to wait while you photograph them. Handed in without them, the paper is not marked until a head adds the pages.')
+          .replace('{pages}', (function (t) { return t.charAt(0).toUpperCase() + t.slice(1); })(pagesText(missing))).replace('{first}', String(hand.student.name || '').split(' ')[0])));
+        add(box, h('button', { type: 'button', class: 'button secondary wide', 'data-skip': 'none', disabled: ready ? null : true,
+          text: 'Hand in without ' + pagesText(missing), onclick: function () { hand.skipReason = ''; hand.skipAsk = false; submitHand(); } }));
         add(box, h('button', { type: 'button', class: 'button secondary', text: W('hand.back', 'Back'), onclick: function () { hand.skipAsk = false; renderHand(); } }));
+      } else if (missing.length && count && hand.found) {   // B-499: the head said it is here: photograph it (no hand-in without it)
       } else if (missing.length && count) {
         add(box, h('button', { type: 'button', class: 'button secondary wide', 'data-part': 'hand-short', disabled: ready ? null : true,
           text: 'Hand in without ' + pagesText(missing), onclick: function () { if (hand.addPages) return submitHand(); hand.skipAsk = true; renderHand(); } }));
       } else add(box, h('button', { type: 'button', class: 'button ' + (next ? 'secondary' : 'primary') + ' wide', disabled: ready ? null : true, text: 'Hand in', onclick: submitHand }));
       add(box, h('button', { type: 'button', class: 'button secondary', text: 'Cancel this paper', onclick: cancelHand }));
+    }
+
+    /**
+     * B-499 (the owner, Tue 15 Dec 2026, 1:56 PM): "the system manger or heads desides wether a page is truly missing or just misplaced
+     * or failed to upload". A head or the System Manager, on an owed paper that is in with a page missing: found it / it did not upload
+     * (both: photograph it now; marking starts by itself) or truly missing (a reason; the student writes again online, not a fail).
+     */
+    function decideMissing() {
+      var a = hand.already, o = hand.owed || {}, pg = pagesText(a.missing), first = String(hand.student.name || '').split(' ')[0];
+      var wrap = h('div', { class: 'b499', 'data-part': 'decide-missing' });
+      var age = o.days === 1 ? W('owed.day1', '1 day') : W('owed.days', '{n} days').replace('{n}', o.days || 0);
+      if (!hand.truly) {
+        add(wrap, banner('warn', W('owed.waitBanner', 'Waiting for {pages} since {day} ({age}). The paper is not marked until it is in.')
+          .replace('{pages}', pg).replace('{day}', o.dayText || '').replace('{age}', age)));
+        add(wrap, h('p', { class: 'step', text: W('owed.whatHappened', 'What happened to {pages}?').replace('{pages}', pg) }));
+        var go = function (how) { return function () { hand.found = how; hand.addPages = true; hand.serial = a.paper; hand.pageCount = a.pages; handSave(); renderHand(); }; };
+        var whyBox = null, whyBad = null;
+        if (hand.finalWhy) {   // second review 15 Dec: a final result's page needs the System Manager's reason first
+          add(wrap, banner('warn', W('owed.finalWhy', 'This result is final. Adding its page needs your reason. It is kept in the Audit log.')));
+          whyBox = h('textarea', { id: 'final-why', class: 'q-input', rows: '2', maxlength: '500', 'aria-label': W('owed.finalWhyLabel', 'Reason for adding the page') });
+          whyBox.value = hand.why || ''; whyBox.oninput = function () { hand.why = whyBox.value; };
+          whyBad = h('div');
+          add(wrap, h('label', { class: 'q-label', for: 'final-why', text: W('owed.finalWhyLabel', 'Reason for adding the page') })); add(wrap, whyBox); add(wrap, whyBad);
+        }
+        var guard = function (fn) { return function () { if (whyBox && whyBox.value.trim().length < 3) { whyBad.textContent = ''; add(whyBad, banner('bad', W('dec.needWhy', 'Please write the reason.'))); whyBox.focus(); return; } fn(); }; };
+        var choice = function (key, title, sub, fn) {   // the same rows as the list just tapped (hl-row): one look for one kind of choice
+          var mark = { found: '\u2713', upload: '\u2191', missing: '?' }[key];
+          return h('li', { class: 'hl-row' }, h('button', { type: 'button', class: 'hl-tap', 'data-choice': key, onclick: fn },
+            h('span', { class: 'face sm', 'aria-hidden': 'true', text: mark }), h('span', { class: 'hl-t' }, h('b', { text: title }), h('small', { text: sub }))));
+        };
+        add(wrap, h('ul', { class: 'hl-list', 'data-part': 'decide-choices' },
+          choice('found', W('owed.found', 'Found it'), W('owed.foundSub', 'Photograph {pages} now. Marking starts by itself.').replace('{pages}', pg), guard(go('found'))),
+          choice('upload', W('owed.upload', 'It did not upload'), W('owed.uploadSub', 'Photograph {pages} again. Marking starts by itself.').replace('{pages}', pg), guard(go('upload'))),
+          choice('missing', W('owed.truly', 'Truly missing'), W('owed.trulySub', '{first} writes the exam again online. Not a fail.').replace('{first}', first),
+            function () { hand.truly = true; renderHand(); })));
+        add(wrap, h('button', { type: 'button', class: 'button secondary', text: 'Cancel', onclick: cancelHand }));
+        return wrap;
+      }
+      add(wrap, h('p', { class: 'step', text: W('owed.trulyTitle', '{pages} is truly missing').replace('{pages}', pg.charAt(0).toUpperCase() + pg.slice(1)) }));
+      add(wrap, banner('warn', W('owed.trulyWhat', '{first} will write the exam again, online. This is not a fail: the paper is not marked, and marks typed before are kept. {first} and the System Manager are emailed.').replace(/\{first\}/g, first)));
+      var box2 = h('textarea', { id: 'truly-why', class: 'q-input', rows: '2', maxlength: '500', 'aria-label': W('owed.trulyWhy', 'Where did you look? (required)') });
+      box2.value = hand.trulyWhy || ''; box2.oninput = function () { hand.trulyWhy = box2.value; };
+      var bad = h('div');
+      add(wrap, h('label', { class: 'q-label', for: 'truly-why', text: W('owed.trulyWhy', 'Where did you look? (required)') })); add(wrap, box2); add(wrap, bad);
+      if (hand.working) add(wrap, h('p', { class: 'loading' }, spinner(), hand.working));
+      add(wrap, h('button', { type: 'button', class: 'button primary wide', 'data-part': 'truly-go', disabled: hand.working ? true : null,
+        text: W('owed.trulyGo', 'Set {first} to write again').replace('{first}', first), onclick: function () {
+          if (box2.value.trim().length < 3) { bad.textContent = ''; add(bad, banner('bad', W('dec.needWhy', 'Please write the reason.'))); box2.focus(); return; }
+          hand.working = W('owed.saving', 'Saving\u2026'); renderHand();
+          gsr('closeOwedPaper', [{ id: hand.student.id, day: o.day, kind: 'pages', what: 'missing', reason: box2.value.trim() }]).then(function (r) {
+            hand.working = '';
+            if (!r || !r.ok) { if (r && r.blocked) { reopen(); return; } hand.error = (r && r.message) || GENERIC; renderHand(); return; }
+            var gone = hand.student.id;
+            if (hl.data && hl.data.rows) { hl.data.rows = hl.data.rows.filter(function (y) { return y.id !== gone; }); hl.data.counts.toHandIn = hl.data.rows.length; }   // off the list at once
+            hl.at = 0; hand = { finished: { ok: true, message: r.message } }; handSave(); renderHand();
+          }, function () { hand.working = ''; hand.error = GENERIC; renderHand(); });
+        } }));
+      if (hand.error) add(wrap, banner('bad', hand.error));
+      add(wrap, h('button', { type: 'button', class: 'button secondary wide', text: W('hand.back', 'Back'), onclick: function () { hand.truly = false; hand.error = ''; renderHand(); } }));
+      return wrap;
     }
 
     function pageLine(n, count) {
@@ -5004,12 +5081,14 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       });
       rows.forEach(function (x) {
         var face = h('div', { class: 'face sm', 'aria-hidden': 'true', text: initials(x.name) });
-        var sub = x.state === 'unfinished' ? W('hl.unfinished', 'Hand-in not finished') : x.held ? W('hl.held', 'Being handed in by {name}').replace('{name}', x.held.by || '') :
+        var sub = x.owed ? W('owed.rowSub', '{what} \u00b7 {day}').replace('{what}', x.owed.what).replace('{day}', x.owed.dayText)   // B-499: what, which exam
+          : x.state === 'unfinished' ? W('hl.unfinished', 'Hand-in not finished') : x.held ? W('hl.held', 'Being handed in by {name}').replace('{name}', x.held.by || '') :
           x.state === 'started' ? W('hl.started', 'Started') : W('hl.in', 'Checked in {time}').replace('{time}', x.checkedIn);
         var off = !!x.held || x.state === 'unfinished';
         var li = h('li', { class: 'hl-row' + (off ? ' off' : ''), 'data-student': x.id },
           h('button', { type: 'button', class: 'hl-tap', disabled: off ? 'disabled' : null, onclick: function () { hand = { pick: x }; renderHand(); } },
-            face, h('span', { class: 'hl-t' }, h('b', { text: x.name }), h('small', { text: sub }))));
+            face, h('span', { class: 'hl-t' }, h('b', { text: x.name }), h('small', { text: sub }),
+              x.owed ? h('small', { class: 'hl-age', text: W('owed.waiting', 'Waiting {age}').replace('{age}', x.owed.days === 1 ? W('owed.day1', '1 day') : W('owed.days', '{n} days').replace('{n}', x.owed.days || 0)) }) : null)));   // B-499: how long, on its own line
         if (x.state === 'unfinished' && L.head) add(li, finishButton(x, li));   // B-401 fix 4
         add(list, li);
       });
@@ -5043,7 +5122,7 @@ icon:'refresh',label:W('phones.reset','Reset phones'),part:'ph-reset',onclick:fu
       gsr('startHandIn', how ? [text, how] : [text]).then(function (r) {
         if (!r || !r.ok) { if (r && r.blocked) { reopen(); return; } hand = { finished: null, error: (r && r.message) || GENERIC }; renderHand(); return; }
         hl.at = 0;   // B-365 R6: the list is read again, so the row shows as being handed in on every phone
-        hand = { student: r.student, already: r.already, pages: {}, layouts: {}, uploads: 0, queue: Promise.resolve(), serial: '', pageCount: 0, pending: [] };
+        hand = { student: r.student, already: r.already, pages: {}, layouts: {}, uploads: 0, queue: Promise.resolve(), serial: '', pageCount: 0, pending: [], finalWhy: !!r.finalWhy, why: '', decide: !!r.decide, owed: r.owed || null };
         handSave();
         renderHand();
       }, function () { hand = { finished: null, error: OFFLINE }; renderHand(); });
